@@ -650,6 +650,7 @@ export function createTasksTower(deps) {
       tokenStatus.value[tokenId] = "running";
       const token = tokens.value.find((t) => t.id === tokenId);
       let claimed = 0;
+      let privClaimed = 0;
       try {
         addLog({
           time: new Date().toLocaleTimeString(),
@@ -708,9 +709,50 @@ export function createTasksTower(deps) {
           await new Promise((r) => setTimeout(r, 300));
         }
 
+        // 本地新增（上游未实现）：俱乐部加成 1~4 档，每次调用领一档
+        // 协议来自抓包：evotower_claimlegionprivilege {} → {legionPrivilege:{1..4}, evoTower:{legionPrivilege:{N}}}
+        for (const tier of [1, 2, 3, 4]) {
+          try {
+            const res = await tokenStore.sendMessageWithPromise(
+              tokenId,
+              "evotower_claimlegionprivilege",
+              {},
+              5000,
+            );
+            const got = res?.evoTower?.legionPrivilege;
+            const id = got ? Object.keys(got)[0] : "";
+            if (id) {
+              privClaimed++;
+              addLog({
+                time: new Date().toLocaleTimeString(),
+                message: `${token.name} 俱乐部加成领取: 第${id}档`,
+                type: "success",
+              });
+            } else {
+              addLog({
+                time: new Date().toLocaleTimeString(),
+                message: `${token.name} 俱乐部加成: 无可领档位`,
+                type: "info",
+              });
+              break;
+            }
+          } catch (error) {
+            const msg = String(error?.message || error);
+            if (!/12200040|12200050|12200060/.test(msg)) {
+              addLog({
+                time: new Date().toLocaleTimeString(),
+                message: `${token.name} 俱乐部加成领取失败: ${msg.slice(0, 60)}`,
+                type: "warning",
+              });
+            }
+            break;
+          }
+          await new Promise((r) => setTimeout(r, 300));
+        }
+
         addLog({
           time: new Date().toLocaleTimeString(),
-          message: `=== ${token.name} 俱乐部目标领取 ${claimed} 项 ===`,
+          message: `=== ${token.name} 俱乐部目标领取 ${claimed} 项，加成 ${privClaimed} 档 ===`,
           type: claimed > 0 ? "success" : "info",
         });
         tokenStatus.value[tokenId] = "completed";

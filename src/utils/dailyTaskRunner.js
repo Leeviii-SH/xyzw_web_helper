@@ -829,17 +829,26 @@ export class DailyTaskRunner {
       (roleData.dailyTask.dailyTime + 8 * 60 * 60) * 1000,
     ).getUTCDay();
     if ([0, 1, 3, 4].includes(mengyandayOfWeek)) {
-      const mjbattleTeam = { 0: 107 };
-      taskList.push({
-        name: "咸王梦境",
-        execute: () =>
-          this.executeGameCommand(
-            tokenId,
-            "dungeon_selecthero",
-            { battleTeam: mjbattleTeam },
-            "咸王梦境",
-          ),
-      });
+      // 用主线阵容的五个将，别写死吕布（写死会让梦境只剩 0 号位，其他将无法出战）
+      const mjbattleTeam = {};
+      for (const [slot, hero] of Object.entries(roleData.battleTeam || {})) {
+        const heroId = Number(hero?.heroId);
+        if (heroId) mjbattleTeam[String(slot)] = heroId;
+      }
+      if (Object.keys(mjbattleTeam).length) {
+        taskList.push({
+          name: "咸王梦境",
+          execute: () =>
+            this.executeGameCommand(
+              tokenId,
+              "dungeon_selecthero",
+              { battleTeam: mjbattleTeam },
+              "咸王梦境",
+            ),
+        });
+      } else {
+        this.log("主线阵容为空，跳过咸王梦境阵容设置");
+      }
     }
 
     // 深海灯神

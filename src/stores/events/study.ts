@@ -111,20 +111,52 @@ export const StudyPlugin = ({ onSome, $emit }: EVM) => {
     const { gameData, client } = data;
     // 更新状态为正在领取奖励
     gameData.value.studyStatus.status = "claiming_rewards";
-    // 领取所有等级的奖励 (1-10)
+    // 先读一次已领状态（role.study.taskComplete），只领没领的档位，且每条都等回包：
+    // 原来“1~10 连发不等回包”在实测里会出现只领到前几档、其余要手动补（2026-12-07 修）
+    let done: Record<string, string> | null = null;
+    try {
+      const info: any = await client?.sendWithPromise(
+        "role_getroleinfo",
+        {},
+        12000,
+      );
+      done = info?.role?.study?.taskComplete || null;
+    } catch (error) {
+      gameLogger.warn("读取领奖状态失败，回退成逐档尝试");
+    }
+    let sent = 0;
+    let got = 0;
     for (let rewardId = 1; rewardId <= 10; rewardId++) {
+      if (done && done[String(rewardId)] === "claimed") continue;
+      sent++;
       try {
-        client?.send("study_claimreward", {
-          rewardId,
-        });
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        gameLogger.verbose(`已发送奖励领取请求: rewardId=${rewardId}`);
-      } catch (error) {
-        gameLogger.error(`发送奖励领取请求失败 (rewardId=${rewardId}):`, error);
+        const res: any = await client?.sendWithPromise(
+          "study_claimreward",
+          { rewardId },
+          8000,
+        );
+        const items = Array.isArray(res?.reward) ? res.reward : [];
+        if (items.length) {
+          got++;
+          gameLogger.info(
+            `领奖 ${rewardId} 档: ${items
+              .map((r: any) => `${r.itemId}x${r.value}`)
+              .join(",")}`,
+          );
+        }
+      } catch (error: any) {
+        const msg = String(error?.message || error);
+        if (!/3100060/.test(msg))
+          gameLogger.error(`领奖 ${rewardId} 档失败: ${msg.slice(0, 60)}`);
       }
+      await sleep(300);
     }
 
-    gameLogger.info("一键答题完成！已尝试领取所有奖励");
+    gameLogger.info(
+      done
+        ? `一键答题完成！领奖确认 ${got}/${sent} 档（已领跳过 ${10 - sent} 档）`
+        : `一键答题完成！领奖确认 ${got}/${sent} 档`,
+    );
 
     // 更新状态为完成
     gameData.value.studyStatus.status = "completed";
